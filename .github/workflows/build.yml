@@ -1,0 +1,46 @@
+name: Ibro TV APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+      KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - name: Zip ochish
+        run: |
+          ls -la
+          # Nomidan qat'i nazar, oxirgi yuklangan zip olinadi
+          z=$(git -c core.quotePath=false log --diff-filter=AMR --name-only --pretty=format: -- '*.zip' \
+              | while IFS= read -r f; do if [ -f "$f" ]; then echo "$f"; break; fi; done)
+          if [ -n "$z" ]; then echo "Ochilmoqda: $z"; unzip -o "$z"; fi
+          if [ ! -f package.json ]; then echo "::error::package.json topilmadi. Zip faylni repo ildiziga yuklang."; exit 1; fi
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm install
+      - run: python3 prepare.py
+      - run: npx cap add android
+      - run: python3 setup.py
+      - run: npx cap sync android
+      - name: Yig'ish
+        run: |
+          cd android && chmod +x gradlew
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/key.jks"
+            KS_FILE="$RUNNER_TEMP/key.jks" ./gradlew assembleRelease bundleRelease
+          else
+            ./gradlew assembleDebug
+          fi
+          mkdir ../out
+          find app/build/outputs \( -name '*.apk' -o -name '*.aab' \) -exec cp {} ../out/ \;
+      - uses: actions/upload-artifact@v5
+        with: { name: IbroTV, path: out/ }
